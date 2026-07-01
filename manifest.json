@@ -1,0 +1,41 @@
+{
+  "name": "idcagent",
+  "display_name": "IDCAgent",
+  "description": "MCP access to NCI Imaging Data Commons metadata endpoints for cancer imaging cohort discovery, DICOM collection review, and reproducible image-data queries.",
+  "version": "0.1.0",
+  "entry_point": "idcagent",
+  "repository": "https://github.com/BaranziniLab/IDCAgent",
+  "license": "Apache-2.0",
+  "tools_count": 4,
+  "env_vars": [
+    {
+      "key": "IDC_API_BASE_URL",
+      "required": false,
+      "auto_propagate": true,
+      "default": "https://api.imaging.datacommons.cancer.gov/v1",
+      "description": "IDC API base URL",
+      "secret": false
+    },
+    {
+      "key": "IDC_API_TOKEN",
+      "required": false,
+      "auto_propagate": false,
+      "description": "Optional IDC bearer token for authenticated resources",
+      "secret": true
+    },
+    {
+      "key": "IDC_LOG_LEVEL",
+      "required": false,
+      "auto_propagate": true,
+      "default": "INFO",
+      "description": "Logging level",
+      "secret": false
+    }
+  ],
+  "skills": [
+    {
+      "name": "imaging-data-commons",
+      "description": "Use IDCAgent for NCI Imaging Data Commons platform-aware scientific workflow inspection and guarded API access."
+    }
+  ]
+}

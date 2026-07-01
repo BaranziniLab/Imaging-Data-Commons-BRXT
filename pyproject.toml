@@ -1,0 +1,28 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "idcagent"
+version = "0.1.0"
+description = "MCP access to NCI Imaging Data Commons metadata endpoints for cancer imaging cohort discovery, DICOM collection review, and reproducible image-data queries."
+readme = "README.md"
+license = {text = "Apache-2.0"}
+authors = [{name = "Baranzini Lab", email = "wanjun.gu@ucsf.edu"}]
+requires-python = ">=3.11"
+dependencies = [
+    "fastmcp>=2.11.2",
+    "httpx>=0.28.1",
+    "pydantic>=2.11.7",
+]
+
+[project.scripts]
+idcagent = "idcagent.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/idcagent"]
+
+[tool.uv]
+constraint-dependencies = [
+    "cryptography<49; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+]
