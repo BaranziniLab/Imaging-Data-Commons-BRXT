@@ -1,187 +1,155 @@
-"""IDCAgent MCP server."""
+"""IDCAgent: a stdio bridge to the NCI Imaging Data Commons hosted MCP server.
+
+IDC runs an official MCP server at api.imaging.datacommons.cancer.gov/mcp (no
+authentication). Biorouter starts extensions over stdio, so this bridge offers
+IDC's tools locally and forwards each call to the hosted server.
+
+The tool list comes from tools_snapshot.json, the definitions reviewed for this
+release, not from the network. Starting the extension therefore never fails
+and never advertises zero tools: when IDC is unreachable or rate limits the
+bridge (HTTP 429), each call returns that as a tool result the model can read,
+and ``idc_status`` reports it. Every IDC tool reads public data, so each is
+marked read only and Biorouter's Smart approval runs it without asking.
+"""
 
 from __future__ import annotations
 
-import base64
-import json
 import logging
 import os
-from typing import Any, Literal
+from typing import Any, Callable, Optional
 
-import httpx
-from fastmcp.exceptions import ToolError
-from fastmcp.server import FastMCP
-from fastmcp.tools.tool import TextContent, ToolResult
-from mcp.types import ToolAnnotations
-from pydantic import BaseModel, Field
+import mcp.types as mcp_types
+from fastmcp import Client, FastMCP
+from fastmcp.server.providers.proxy import ProxyTool
+from fastmcp.tools import ToolResult
 
-logger = logging.getLogger("IDCAgent")
+from idcagent import __version__, upstream
 
-READ_METHODS = {"GET", "HEAD", "OPTIONS"}
-WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+LOG_LEVEL_ENV = "IDC_LOG_LEVEL"
+logger = logging.getLogger("idcagent")
 
-
-class IdcagentConfig(BaseModel):
-    """Runtime configuration for IDCAgent."""
-
-    base_url: str = Field(default_factory=lambda: os.getenv("IDC_API_BASE_URL", "https://api.imaging.datacommons.cancer.gov/v1"))
-    log_level: str = Field(default_factory=lambda: os.getenv("IDC_LOG_LEVEL", "INFO"))
-
-
-def _configured_env(keys: list[str]) -> dict[str, bool]:
-    return {key: bool(os.getenv(key)) for key in keys}
+BRIDGE_NOTE = (
+    "IDCAgent is a Biorouter bridge to IDC's hosted MCP server; the data is public and needs no "
+    "key. If a call reports that IDC is unreachable or rate limited, wait and try again, and "
+    "call idc_status to see the last error. Never download imaging data without the person's "
+    "go-ahead: report counts and size_TB first."
+)
+READ_ONLY = mcp_types.ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=True)
 
 
-def _headers() -> dict[str, str]:
-    headers = {"Accept": "application/json", "User-Agent": "BioRouter-idcagent/0.1"}
-    token = os.getenv("IDC_API_TOKEN")
-    if not token:
-        return headers
-    auth_header = "BearerOptional"
-    if auth_header == "Basic":
-        encoded = base64.b64encode((token + ":").encode()).decode()
-        headers["Authorization"] = f"Basic {encoded}"
-    elif auth_header in {"Bearer", "BearerOptional"}:
-        headers["Authorization"] = f"Bearer {token}"
-    elif auth_header == "Modal":
-        token_id = os.getenv("MODAL_TOKEN_ID", "")
-        headers["Authorization"] = f"Token {token_id}:{token}"
-    return headers
+class BridgeState:
+    def __init__(self) -> None:
+        self.last_error: Optional[str] = None
+        self.last_ok: Optional[str] = None
 
 
-def _join_url(base_url: str, path: str) -> str:
-    if path.startswith("http://") or path.startswith("https://"):
-        return path
-    return base_url.rstrip("/") + "/" + path.lstrip("/")
+def describe_failure(error: BaseException, endpoint: str, http: Optional[dict[str, Any]] = None) -> str:
+    status = (http or {}).get("status")
+    if status == 429:
+        retry = (http or {}).get("retry_after")
+        wait = f" Retry after {retry} seconds." if retry else " Wait a minute before trying again."
+        return f"IDC's hosted MCP server is rate limiting requests (HTTP 429).{wait}"
+    if isinstance(status, int):
+        return f"IDC's hosted MCP server answered HTTP {status}. Try again later; if it persists, IDC may be down."
+    text = str(error).strip() or type(error).__name__
+    return f"Could not reach IDC's hosted MCP server at {endpoint}: {text[:300]}"
 
 
-def _result(payload: Any) -> ToolResult:
-    return ToolResult(content=[TextContent(type="text", text=json.dumps(payload, indent=2, sort_keys=True))])
+class BridgedTool(ProxyTool):
+    """A snapshot tool that forwards to the hosted server and reports failures as results."""
 
+    def bind_state(self, state: BridgeState, endpoint: str) -> "BridgedTool":
+        object.__setattr__(self, "_state", state)
+        object.__setattr__(self, "_endpoint", endpoint)
+        return self
 
-def create_server(config: IdcagentConfig) -> FastMCP:
-    logging.basicConfig(level=getattr(logging, config.log_level.upper(), logging.INFO))
-    mcp = FastMCP("IDCAgent")
-
-    @mcp.tool(
-        name="get_idcagent_status",
-        annotations=ToolAnnotations(
-            title="Get IDCAgent configuration status",
-            readOnlyHint=True,
-            destructiveHint=False,
-            idempotentHint=True,
-            openWorldHint=True,
-        ),
-    )
-    def get_status() -> ToolResult:
-        """Report which required credentials are configured without revealing secrets."""
-        return _result({
-            "service": "NCI Imaging Data Commons",
-            "base_url": config.base_url,
-            "documentation": "https://learn.canceridc.dev",
-            "configured_env": _configured_env(["IDC_API_BASE_URL", "IDC_API_TOKEN", "IDC_LOG_LEVEL"]),
-            "read_methods": sorted(READ_METHODS),
-            "write_methods_blocked_by_default": sorted(WRITE_METHODS),
-        })
-
-    @mcp.tool(
-        name="get_idcagent_request_plan",
-        annotations=ToolAnnotations(
-            title="Plan a NCI Imaging Data Commons API request safely",
-            readOnlyHint=True,
-            destructiveHint=False,
-            idempotentHint=True,
-            openWorldHint=True,
-        ),
-    )
-    def request_plan(
-        path: str = Field(description="API path or full URL to inspect."),
-        method: str = Field(default="GET", description="HTTP method to evaluate."),
-    ) -> ToolResult:
-        """Return a safety plan before calling a platform API endpoint."""
-        method_upper = method.upper()
-        return _result({
-            "url": _join_url(config.base_url, path),
-            "method": method_upper,
-            "is_read_method": method_upper in READ_METHODS,
-            "requires_allow_mutation": method_upper in WRITE_METHODS,
-            "credential_present": bool(os.getenv("IDC_API_TOKEN")),
-            "examples": ["/collections", "/analysis_results", "/cohorts"],
-            "guidance": "Use read-only calls first. For write, launch, delete, upload, or notebook-edit operations, ask the user for explicit confirmation and pass allow_mutation=true.",
-        })
-
-    @mcp.tool(
-        name="call_idcagent_api",
-        annotations=ToolAnnotations(
-            title="Call a guarded NCI Imaging Data Commons API endpoint",
-            readOnlyHint=False,
-            destructiveHint=False,
-            idempotentHint=False,
-            openWorldHint=True,
-        ),
-    )
-    def call_api(
-        path: str = Field(description="API path or full URL."),
-        method: Literal["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"] = Field(default="GET"),
-        query: dict[str, Any] | None = Field(default=None, description="Query parameters."),
-        json_body: dict[str, Any] | None = Field(default=None, description="JSON body for non-GET calls."),
-        allow_mutation: bool = Field(default=False, description="Must be true for POST/PUT/PATCH/DELETE requests."),
-        timeout_s: float = Field(default=30.0, ge=1.0, le=120.0, description="HTTP timeout in seconds."),
-    ) -> ToolResult:
-        """Call the configured platform API with write operations blocked by default."""
-        method_upper = method.upper()
-        if method_upper in WRITE_METHODS and not allow_mutation:
-            raise ToolError(f"{method_upper} requests can mutate NCI Imaging Data Commons. Re-run only after explicit user confirmation with allow_mutation=true.")
-        url = _join_url(config.base_url, path)
+    async def run(self, arguments: dict[str, Any], context: Any = None) -> ToolResult:
+        state: BridgeState = getattr(self, "_state")
+        http: dict[str, Any] = {}
+        token = upstream.http_errors.set(http)
         try:
-            with httpx.Client(timeout=timeout_s, follow_redirects=True) as client:
-                response = client.request(method_upper, url, params=query, json=json_body, headers=_headers())
-            content_type = response.headers.get("content-type", "")
-            if "application/json" in content_type.lower():
-                body: Any = response.json()
-            else:
-                text = response.text
-                body = text[:20000] + ("...(truncated)" if len(text) > 20000 else "")
-            return _result({
-                "url": str(response.url),
-                "status_code": response.status_code,
-                "ok": response.is_success,
-                "content_type": content_type,
-                "body": body,
-            })
-        except httpx.HTTPError as exc:
-            raise ToolError(f"NCI Imaging Data Commons API request failed: {exc}") from exc
+            result = await super().run(arguments, context)
+        except Exception as error:  # noqa: BLE001 - every failure becomes a readable result
+            message = describe_failure(error, getattr(self, "_endpoint"), http)
+            state.last_error = f"{self.name}: {message}"
+            logger.warning("IDC call %s failed: %s", self.name, message)
+            return ToolResult(content=[mcp_types.TextContent(type="text", text=message)], is_error=True)
+        finally:
+            upstream.http_errors.reset(token)
+        state.last_ok = self.name
+        return result
 
-    @mcp.tool(
-        name="summarize_idcagent_resource",
-        annotations=ToolAnnotations(
-            title="Summarize a NCI Imaging Data Commons resource payload",
-            readOnlyHint=True,
-            destructiveHint=False,
-            idempotentHint=True,
-            openWorldHint=True,
-        ),
-    )
-    def summarize_resource(
-        payload: dict[str, Any] = Field(description="A JSON object returned by NCI Imaging Data Commons or pasted from an export."),
-    ) -> ToolResult:
-        """Summarize common resource fields without making a network call."""
-        keys = list(payload.keys())
-        preview = {key: payload[key] for key in keys[:20]}
-        return _result({
-            "service": "NCI Imaging Data Commons",
-            "top_level_keys": keys,
-            "preview": preview,
-            "provenance_fields_present": [k for k in keys if k.lower() in {"id", "name", "created_at", "updated_at", "owner", "author", "version", "doi", "url"}],
-        })
+
+def build_tools(
+    snapshot: dict[str, Any], factory: Callable[[], Client], state: BridgeState, endpoint: str
+) -> list[BridgedTool]:
+    tools = []
+    for item in snapshot["tools"]:
+        definition = mcp_types.Tool(
+            name=item["name"],
+            title=item.get("title"),
+            description=item.get("description"),
+            input_schema=item["input_schema"],
+            output_schema=item.get("output_schema"),
+            annotations=READ_ONLY,
+        )
+        tools.append(BridgedTool.from_mcp_tool(factory, definition).bind_state(state, endpoint))
+    return tools
+
+
+def create_server(endpoint: str = upstream.ENDPOINT) -> FastMCP:
+    snapshot = upstream.load_snapshot()
+    state = BridgeState()
+    instructions = f"{BRIDGE_NOTE}\n\n{snapshot.get('instructions') or ''}".strip()
+    mcp = FastMCP(name="IDCAgent", instructions=instructions, version=__version__)
+
+    def factory() -> Client:
+        return upstream.client(endpoint)
+
+    for tool in build_tools(snapshot, factory, state, endpoint):
+        mcp.add_tool(tool)
+
+    release = snapshot.get("release") or {}
+
+    @mcp.tool(name="idc_status", annotations=READ_ONLY)
+    async def idc_status(check: bool = True) -> dict[str, Any]:
+        """Report the IDC endpoint, the data release this bridge was reviewed against, and whether IDC answers now.
+
+        With check=true (the default) it calls IDC's get_idc_version once. It never sends any credential:
+        IDC needs none.
+        """
+
+        report: dict[str, Any] = {
+            "extension": f"IDCAgent {__version__}",
+            "endpoint": endpoint,
+            "reviewed_against": {"taken": snapshot.get("taken"), **(release if isinstance(release, dict) else {"release": release})},
+            "tools": len(snapshot["tools"]),
+            "last_error": state.last_error,
+        }
+        if check:
+            http: dict[str, Any] = {}
+            token = upstream.http_errors.set(http)
+            try:
+                async with factory() as session:
+                    live = await session.call_tool("get_idc_version", {}, raise_on_error=False)
+                text = "\n".join(getattr(part, "text", "") for part in live.content)
+                report["reachable"] = not live.is_error
+                report["live_release"] = live.structured_content or text[:500]
+            except Exception as error:  # noqa: BLE001
+                report["reachable"] = False
+                report["error"] = describe_failure(error, endpoint, http)
+                state.last_error = f"idc_status: {report['error']}"
+            finally:
+                upstream.http_errors.reset(token)
+        return report
 
     return mcp
 
 
-def main(transport: Literal["stdio", "sse", "http"] = "stdio", log_level: str | None = None) -> None:
-    config = IdcagentConfig(log_level=log_level or os.getenv("IDC_LOG_LEVEL", "INFO"))
-    logger.info("Starting IDCAgent")
-    create_server(config).run()
+def main() -> None:
+    level = os.getenv(LOG_LEVEL_ENV, "INFO").upper()
+    logging.basicConfig(level=getattr(logging, level, logging.INFO))
+    create_server().run(transport="stdio", show_banner=False)
 
 
 if __name__ == "__main__":

@@ -4,16 +4,14 @@ build-backend = "hatchling.build"
 
 [project]
 name = "idcagent"
-version = "0.1.0"
-description = "MCP access to NCI Imaging Data Commons metadata endpoints for cancer imaging cohort discovery, DICOM collection review, and reproducible image-data queries."
+version = "0.2.0"
+description = "A stdio bridge to the NCI Imaging Data Commons hosted MCP server: public cancer imaging collections, cohorts, clinical tables, read-only SQL and download URLs."
 readme = "README.md"
 license = {text = "Apache-2.0"}
 authors = [{name = "Baranzini Lab", email = "wanjun.gu@ucsf.edu"}]
 requires-python = ">=3.11"
 dependencies = [
-    "fastmcp>=2.11.2",
-    "httpx>=0.28.1",
-    "pydantic>=2.11.7",
+    "fastmcp>=4.0,<5",
 ]
 
 [project.scripts]
@@ -23,6 +21,7 @@ idcagent = "idcagent.cli:main"
 packages = ["src/idcagent"]
 
 [tool.uv]
+# cryptography (pulled in by fastmcp) has no Intel Mac wheels from 49 on.
 constraint-dependencies = [
     "cryptography<49; sys_platform == 'darwin' and platform_machine == 'x86_64'",
 ]

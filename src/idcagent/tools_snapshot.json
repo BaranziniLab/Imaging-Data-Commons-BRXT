@@ -1,0 +1,607 @@
+{
+ "endpoint": "https://api.imaging.datacommons.cancer.gov/mcp",
+ "taken": "2026-11-22",
+ "server": {
+  "name": "IDC (Imaging Data Commons)",
+  "version": "3.0.0b7+d2452ce"
+ },
+ "release": {
+  "idc_version": "v25",
+  "idc_index_data_version": "25.0.5",
+  "api_version": "3.0.0b7",
+  "build": "d2452ce"
+ },
+ "instructions": "This server exposes the NCI Imaging Data Commons (IDC) — public, open cancer imaging (DICOM)\ndata; no authentication needed. The main table is `index` (one row per series); collection_id\n(source dataset) and analysis_result_id (derived datasets) group it.\n\nWork this way:\n1. Ground first — list_attributes + get_attribute_values for valid filter values; list_tables +\n   get_table_schema before SQL. Do not guess values or column names.\n2. build_cohort for attribute filters; run_sql for relational/aggregate questions (read-only\n   DuckDB; `index` plus specialized indices joined on SeriesInstanceUID and named for the\n   DICOM Modality they detail — seg_index: what anatomy a SEG segments; ct_index, mr_index,\n   pt_index: acquisition; sm_index, ann_index: microscopy; …). If a property isn't in\n   list_attributes (e.g.\n   segmented anatomy), check list_tables before concluding it's unavailable. For clinical\n   (non-imaging) attributes — staging, demographics, therapy — use list_clinical_tables, then\n   get_clinical_table_schema / get_clinical_table to read the rows (or run_sql against\n   `clinical.<table>`).\n3. IDC is large (100+ TB) — always report counts/size_TB and warn before any download. To get\n   data, use get_cohort_urls / the returned `idc` commands — direct S3/GCS transfer from public\n   buckets, no server involved.\n4. Trust `filters_applied`, not your intent: surface any `warnings` a result carries, and treat\n   an empty `filters_applied` as the whole archive rather than a cohort.\n5. For \"what's new / what changed in release N\", call get_release_changes — release history is\n   queryable even though one release is served.\nCite with get_citations (per-dataset citations plus the IDC paper to acknowledge IDC itself);\nrespect get_licenses (CC-BY vs CC-BY-NC). See `idc://guide` for the data model, the full tool\nlist, and join examples.",
+ "tools": [
+  {
+   "name": "get_idc_version",
+   "title": null,
+   "description": "Return the IDC data release served (e.g. 'v25') and pinned idc-index version, plus this\n    server's own software version (`api_version`, and `build` if the deploy stamped one). Call\n    this to confirm which IDC version your answers are based on — and which build of the server\n    produced them. The server serves one release but is NOT limited to it: every series records\n    the release it first appeared in and was last revised in, so past releases and what changed\n    between them are queryable — use get_release_changes for \"what's new in vN\".",
+   "input_schema": {
+    "properties": {},
+    "title": "get_idc_versionArguments",
+    "type": "object"
+   },
+   "output_schema": null
+  },
+  {
+   "name": "get_stats",
+   "title": null,
+   "description": "Headline totals for the whole of IDC: number of collections, analysis results,\n    patients, studies, series, instances, and total size in TB.",
+   "input_schema": {
+    "properties": {},
+    "title": "get_statsArguments",
+    "type": "object"
+   },
+   "output_schema": null
+  },
+  {
+   "name": "get_release_changes",
+   "title": null,
+   "description": "What's new in an IDC data release — what changed since the previous version. Returns the\n    series added, revised, and removed (with size in TB and patients affected), the collections\n    that were newly added, updated, or removed, and the analysis results with changed series.\n    `version` is the release, as 24 or \"v24\" (the form get_idc_version and `previous_version`\n    use); omit it for the release this server serves. Call this whenever the user asks what is\n    new, added, changed, updated, or removed in IDC, in a given release, or since a version — do\n    not conclude that history is unavailable because the server serves a single release.\n    Surface any `warnings`. For per-series detail beyond this summary, use run_sql: `index`\n    (series_init_idc_version / series_revised_idc_version) covers the series still served;\n    removed series and earlier versions of revised ones are only in `prior_versions_index`.\n    Compare releases there by membership and crdc_series_uuid, never by its row ranges (a row\n    also ends when a series only moved storage bucket).",
+   "input_schema": {
+    "properties": {
+     "version": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Version"
+     }
+    },
+    "title": "get_release_changesArguments",
+    "type": "object"
+   },
+   "output_schema": null
+  },
+  {
+   "name": "list_collections",
+   "title": null,
+   "description": "List all IDC collections (original imaging datasets) with cancer types, tumor\n    locations, species, and subject counts. Use to find a collection_id for filtering.",
+   "input_schema": {
+    "properties": {},
+    "title": "list_collectionsArguments",
+    "type": "object"
+   },
+   "output_schema": {
+    "properties": {
+     "result": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Result",
+      "type": "array"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "list_collectionsOutput",
+    "type": "object"
+   }
+  },
+  {
+   "name": "get_collection",
+   "title": null,
+   "description": "Detailed metadata for one collection: description, subject/series/instance counts,\n    total size, the modalities present, and the license breakdown.",
+   "input_schema": {
+    "properties": {
+     "collection_id": {
+      "title": "Collection Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "collection_id"
+    ],
+    "title": "get_collectionArguments",
+    "type": "object"
+   },
+   "output_schema": null
+  },
+  {
+   "name": "list_analysis_results",
+   "title": null,
+   "description": "List IDC analysis results — derived datasets (AI/expert segmentations, annotations,\n    radiomics) layered on the original collections. Use to find an analysis_result_id.",
+   "input_schema": {
+    "properties": {},
+    "title": "list_analysis_resultsArguments",
+    "type": "object"
+   },
+   "output_schema": {
+    "properties": {
+     "result": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Result",
+      "type": "array"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "list_analysis_resultsOutput",
+    "type": "object"
+   }
+  },
+  {
+   "name": "list_attributes",
+   "title": null,
+   "description": "List the attributes you can filter a cohort by (name, type, whether categorical).\n    Call this before build_cohort to learn valid filter attribute names. These are a curated\n    subset of the `index` table chosen for cohort filtering — run_sql can query or filter on any\n    column in any table from list_tables, including `index` columns that are not filter\n    attributes.",
+   "input_schema": {
+    "properties": {},
+    "title": "list_attributesArguments",
+    "type": "object"
+   },
+   "output_schema": {
+    "properties": {
+     "result": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Result",
+      "type": "array"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "list_attributesOutput",
+    "type": "object"
+   }
+  },
+  {
+   "name": "get_attribute_values",
+   "title": null,
+   "description": "Return the distinct values (with counts) of a categorical attribute on the `index`\n    table, e.g. attribute='Modality' or 'BodyPartExamined'. ALWAYS call this before\n    filtering by an attribute so you use real values and correct casing — do not guess.\n    Keep `limit` small while exploring; the result carries a `truncated` flag — if true you did\n    NOT get every distinct value, so raise `limit` and re-check. `limit` is capped server-side\n    (so a large value returns all values for any realistic categorical attribute); a\n    `truncated=false` response means you have the complete list. Series with no value are not\n    listed; `null_count` says how many there are.",
+   "input_schema": {
+    "properties": {
+     "attribute": {
+      "title": "Attribute",
+      "type": "string"
+     },
+     "limit": {
+      "default": 50,
+      "title": "Limit",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "attribute"
+    ],
+    "title": "get_attribute_valuesArguments",
+    "type": "object"
+   },
+   "output_schema": null
+  },
+  {
+   "name": "list_tables",
+   "title": null,
+   "description": "List the tables available to run_sql: the main `index`, collection/analysis/version\n    metadata tables, and the specialized indices — named `<modality>_index` after the DICOM\n    Modality they describe (seg_index: segmented anatomy of SEG series; ct_index, mr_index,\n    pt_index: acquisition parameters; sm_index, ann_index: microscopy), plus contrast_index,\n    volume_geometry_index, and clinical_index.\n    Call this before writing SQL, and whenever a property you need (e.g. what a segmentation\n    contains) is not a filterable attribute — it may live in a specialized index. Per-collection\n    clinical data tables are listed separately by list_clinical_tables (queried as\n    `clinical.<table>`), not here.",
+   "input_schema": {
+    "properties": {},
+    "title": "list_tablesArguments",
+    "type": "object"
+   },
+   "output_schema": null
+  },
+  {
+   "name": "get_table_schema",
+   "title": null,
+   "description": "Return the columns (name, type, description) of a table. Call this before run_sql to\n    use correct column names. Use table='index' for the main series-level table.",
+   "input_schema": {
+    "properties": {
+     "table": {
+      "title": "Table",
+      "type": "string"
+     }
+    },
+    "required": [
+     "table"
+    ],
+    "title": "get_table_schemaArguments",
+    "type": "object"
+   },
+   "output_schema": null
+  },
+  {
+   "name": "list_clinical_tables",
+   "title": null,
+   "description": "Discover the per-collection clinical (non-imaging) data tables — demographics, diagnoses,\n    cancer staging, therapies, labs, outcomes. Call this before querying any clinical attribute:\n    clinical data is NOT a filterable attribute and is not harmonized across collections, so the\n    table and column names vary per collection. Pass `collection_id` to narrow to one collection.\n    Each table is queryable in run_sql as `clinical.<table_name>` and joins to `index` on\n    dicom_patient_id = index.PatientID. (For *what columns mean*, also see the `clinical_index`\n    dictionary table.)",
+   "input_schema": {
+    "properties": {
+     "collection_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Collection Id"
+     }
+    },
+    "title": "list_clinical_tablesArguments",
+    "type": "object"
+   },
+   "output_schema": null
+  },
+  {
+   "name": "get_clinical_table_schema",
+   "title": null,
+   "description": "Return the columns of a clinical table (name, DuckDB type, and a human-readable label\n    from clinical_index — clinical column names are often cryptic). Call this before run_sql or\n    get_clinical_table. Get the table name from list_clinical_tables.",
+   "input_schema": {
+    "properties": {
+     "table": {
+      "title": "Table",
+      "type": "string"
+     }
+    },
+    "required": [
+     "table"
+    ],
+    "title": "get_clinical_table_schemaArguments",
+    "type": "object"
+   },
+   "output_schema": null
+  },
+  {
+   "name": "get_clinical_table",
+   "title": null,
+   "description": "Return the rows of a clinical table (capped at max_rows). Use to inspect a small clinical\n    table directly; for filtering by clinical attributes or joining to imaging, use run_sql\n    against `clinical.<table>` instead. Get the table name from list_clinical_tables.",
+   "input_schema": {
+    "properties": {
+     "table": {
+      "title": "Table",
+      "type": "string"
+     },
+     "max_rows": {
+      "default": 100,
+      "title": "Max Rows",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "table"
+    ],
+    "title": "get_clinical_tableArguments",
+    "type": "object"
+   },
+   "output_schema": null
+  },
+  {
+   "name": "build_cohort",
+   "title": null,
+   "description": "Build a cohort from structured filters and get back distinct counts (patients/studies/\n    series/instances/size_TB), a sample of matching series, and a download payload (idc\n    commands + manifest preview).\n\n    `terms` is {attribute: [values]} for equality/IN (e.g. {\"Modality\": [\"MR\"],\n    \"BodyPartExamined\": [\"BREAST\"]}). `ranges` is {attribute: {\"gte\": x, \"lte\": y}} for\n    numeric/date ranges — numbers for numeric attributes, 'YYYY-MM-DD' strings for StudyDate/\n    SeriesDate. Discover valid attributes with list_attributes and valid values with\n    get_attribute_values. For anything these structured filters can't express, use run_sql.\n\n    `analysis_results` decides whether series from analysis results (derived segmentations,\n    annotations, radiomics) are in the cohort: 'include' (default), 'exclude' (original data\n    only) or 'only'. Derived series carry the collection_id of the images they analyze, so a\n    collection_id filter alone returns both — set 'exclude' when the user wants a collection's\n    original images.\n\n    At least one filter predicate is required — an unfiltered cohort is the whole 100+ TB archive;\n    use get_stats for archive-wide totals. The result echoes `counts.filters_applied` and\n    `counts.warnings`: check them rather than assuming your filter landed.",
+   "input_schema": {
+    "properties": {
+     "terms": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Terms"
+     },
+     "ranges": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Ranges"
+     },
+     "analysis_results": {
+      "default": "include",
+      "enum": [
+       "include",
+       "exclude",
+       "only"
+      ],
+      "title": "Analysis Results",
+      "type": "string"
+     },
+     "page": {
+      "default": 0,
+      "title": "Page",
+      "type": "integer"
+     },
+     "page_size": {
+      "default": 5,
+      "title": "Page Size",
+      "type": "integer"
+     }
+    },
+    "title": "build_cohortArguments",
+    "type": "object"
+   },
+   "output_schema": null
+  },
+  {
+   "name": "run_sql",
+   "title": null,
+   "description": "Run a read-only SQL SELECT against the IDC index using DuckDB and return the rows.\n    Use for anything build_cohort can't express (GROUP BY, joins across tables, custom\n    aggregations, or filtering on columns that are not filter attributes: the attributes from\n    list_attributes are a curated subset of `index`, so run_sql is how you reach the rest —\n    other `index` columns like SeriesDescription or PatientAge, and columns that exist only in a\n    specialized index such as segmented anatomy in seg_index). Only a single read-only SELECT/WITH\n    statement is allowed; the\n    connection is sandboxed (no writes, no file/network access). Call list_tables /\n    get_table_schema first to use correct table and column names. The main table is `index`.\n    Per-collection clinical tables are in the `clinical` schema (query as `clinical.<table>`,\n    discover via list_clinical_tables) and join to index on dicom_patient_id = index.PatientID.\n    Keep `max_rows` small while exploring (e.g. to peek at a few rows or confirm a query is\n    right) and raise it only once you actually need the full result — large results bloat the\n    response. Prefer aggregating in SQL (COUNT/GROUP BY) over fetching many raw rows. The result\n    carries a `truncated` flag: if true you did NOT get every row — narrow/aggregate the query,\n    or raise `max_rows` and re-check the flag (it is the only reliable 'is this complete?'\n    signal). `max_rows` is clamped to a server ceiling, so there is no 'unbounded' value; for\n    bulk series use build_cohort / get_cohort_urls instead of dumping rows here.\n    `params` binds values to `?` placeholders in order — use it for any value you did not\n    author yourself, e.g. sql \"... WHERE StudyInstanceUID = ?\", params [\"1.2.840...\"].",
+   "input_schema": {
+    "properties": {
+     "sql": {
+      "title": "Sql",
+      "type": "string"
+     },
+     "params": {
+      "anyOf": [
+       {
+        "items": {
+         "anyOf": [
+          {
+           "type": "string"
+          },
+          {
+           "type": "integer"
+          },
+          {
+           "type": "number"
+          },
+          {
+           "type": "boolean"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Params"
+     },
+     "max_rows": {
+      "default": 100,
+      "title": "Max Rows",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "sql"
+    ],
+    "title": "run_sqlArguments",
+    "type": "object"
+   },
+   "output_schema": null
+  },
+  {
+   "name": "get_cohort_urls",
+   "title": null,
+   "description": "Get public download URLs for a filtered cohort. `source` is 'aws' (default) or 'gcs' —\n    both return s3:// URLs (GCS is reached via its S3-compatible endpoint, same bucket name for\n    almost every series; this matches idc-index, and is why `idc download-from-manifest` only\n    ever expects s3:// lines). Returns up to `limit` URLs (increase for full manifests). These\n    are anonymous public URLs — easiest is the `idc` CLI (handles either cloud); driving it\n    yourself, `s5cmd --no-sign-request` works directly for source=aws, and for source=gcs add\n    `--endpoint-url https://storage.googleapis.com`. `terms`, `ranges` and `analysis_results`\n    filter as in build_cohort. At least one filter predicate is required: unfiltered, this would\n    enumerate every series in IDC.",
+   "input_schema": {
+    "properties": {
+     "terms": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Terms"
+     },
+     "ranges": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Ranges"
+     },
+     "analysis_results": {
+      "default": "include",
+      "enum": [
+       "include",
+       "exclude",
+       "only"
+      ],
+      "title": "Analysis Results",
+      "type": "string"
+     },
+     "source": {
+      "default": "aws",
+      "title": "Source",
+      "type": "string"
+     },
+     "limit": {
+      "default": 100,
+      "title": "Limit",
+      "type": "integer"
+     }
+    },
+    "title": "get_cohort_urlsArguments",
+    "type": "object"
+   },
+   "output_schema": null
+  },
+  {
+   "name": "get_viewer_url",
+   "title": null,
+   "description": "Get a browser viewer URL (OHIF for radiology, SLIM for slide microscopy) for a series\n    or study, so the user can view the images without downloading. Provide a\n    SeriesInstanceUID or StudyInstanceUID (get one from build_cohort or run_sql).",
+   "input_schema": {
+    "properties": {
+     "series_instance_uid": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Series Instance Uid"
+     },
+     "study_instance_uid": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Study Instance Uid"
+     },
+     "viewer": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Viewer"
+     }
+    },
+    "title": "get_viewer_urlArguments",
+    "type": "object"
+   },
+   "output_schema": null
+  },
+  {
+   "name": "get_citations",
+   "title": null,
+   "description": "Get the publications to cite for a cohort: per-dataset citations (from the cohort's\n    source DOIs) in `citations`, plus the IDC paper in `idc_acknowledgment`. `citation_format`\n    is one of: apa, bibtex, csl-json, turtle. When the user publishes results using IDC data,\n    always include the per-dataset citations AND acknowledge IDC itself via `idc_acknowledgment`\n    (see the `recommendation` field). `terms`, `ranges` and `analysis_results` filter as in\n    build_cohort.",
+   "input_schema": {
+    "properties": {
+     "terms": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Terms"
+     },
+     "ranges": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Ranges"
+     },
+     "analysis_results": {
+      "default": "include",
+      "enum": [
+       "include",
+       "exclude",
+       "only"
+      ],
+      "title": "Analysis Results",
+      "type": "string"
+     },
+     "citation_format": {
+      "default": "apa",
+      "title": "Citation Format",
+      "type": "string"
+     }
+    },
+    "title": "get_citationsArguments",
+    "type": "object"
+   },
+   "output_schema": null
+  },
+  {
+   "name": "get_licenses",
+   "title": null,
+   "description": "Get the license breakdown (series count + size per license) for a cohort. Use to check\n    whether data is commercial-friendly (CC BY) or non-commercial only (CC BY-NC) before the\n    user reuses it. `terms`, `ranges` and `analysis_results` filter as in build_cohort.",
+   "input_schema": {
+    "properties": {
+     "terms": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Terms"
+     },
+     "ranges": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Ranges"
+     },
+     "analysis_results": {
+      "default": "include",
+      "enum": [
+       "include",
+       "exclude",
+       "only"
+      ],
+      "title": "Analysis Results",
+      "type": "string"
+     }
+    },
+    "title": "get_licensesArguments",
+    "type": "object"
+   },
+   "output_schema": null
+  }
+ ]
+}

@@ -2,3 +2,10 @@ IDCAgent
 Copyright 2026 Baranzini Lab, University of California, San Francisco
 
 Licensed under the Apache License, Version 2.0.
+
+IDCAgent forwards calls to the NCI Imaging Data Commons hosted MCP server
+(https://api.imaging.datacommons.cancer.gov/mcp). src/idcagent/tools_snapshot.json
+holds that server's tool definitions and instructions, as it published them,
+so the bridge can list them without a network call. Imaging Data Commons is
+funded by the National Cancer Institute; each collection carries its own data
+licence, which get_licenses reports.

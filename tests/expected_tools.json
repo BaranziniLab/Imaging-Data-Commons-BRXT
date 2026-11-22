@@ -1,0 +1,108 @@
+{
+  "tools": [
+    "build_cohort",
+    "get_attribute_values",
+    "get_citations",
+    "get_clinical_table",
+    "get_clinical_table_schema",
+    "get_cohort_urls",
+    "get_collection",
+    "get_idc_version",
+    "get_licenses",
+    "get_release_changes",
+    "get_stats",
+    "get_table_schema",
+    "get_viewer_url",
+    "idc_status",
+    "list_analysis_results",
+    "list_attributes",
+    "list_clinical_tables",
+    "list_collections",
+    "list_tables",
+    "run_sql"
+  ],
+  "server_name": "IDCAgent",
+  "probe_timeout": 120,
+  "annotations": {
+    "build_cohort": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    },
+    "get_attribute_values": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    },
+    "get_citations": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    },
+    "get_clinical_table": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    },
+    "get_clinical_table_schema": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    },
+    "get_cohort_urls": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    },
+    "get_collection": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    },
+    "get_idc_version": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    },
+    "get_licenses": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    },
+    "get_release_changes": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    },
+    "get_stats": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    },
+    "get_table_schema": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    },
+    "get_viewer_url": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    },
+    "idc_status": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    },
+    "list_analysis_results": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    },
+    "list_attributes": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    },
+    "list_clinical_tables": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    },
+    "list_collections": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    },
+    "list_tables": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    },
+    "run_sql": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    }
+  }
+}
