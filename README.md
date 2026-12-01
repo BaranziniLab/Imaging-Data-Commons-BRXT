@@ -1,4 +1,4 @@
-# IDCAgent
+# Imaging Data Commons
 
 NCI [Imaging Data Commons](https://portal.imaging.datacommons.cancer.gov/) (IDC) for
 Biorouter, through IDC's official hosted MCP server: find public cancer imaging
@@ -63,6 +63,43 @@ When IDC changes its server, `tests/test_hosted.py` fails on the drift. Run
 snapshot, update `tests/expected_tools.json` and `tools_count`, and bump the version
 with `scripts/version.py`. The release workflow publishes a pushed `vX.Y.Z` tag that
 equals the manifest version.
+
+## Provenance and credits
+
+Bridges to IDC MCP server by Imaging Data Commons; extension by the Baranzini Lab.
+
+The service below, run by its publisher, does the work; the Baranzini Lab wrote the extension that forwards calls to it.
+
+### Sources
+
+| Source | Version or commit | Licence | Credit and people | Use and what |
+| --- | --- | --- | --- | --- |
+| [IDC MCP server](https://github.com/ImagingDataCommons/IDC-REST-MCP) | version 3.0.0b7 | Apache-2.0 | Imaging Data Commons; people: Andrey Fedorov, Steve Pieper | text copied and run by its publisher, which the extension forwards calls to: src/idcagent/tools_snapshot.json copies the tool definitions and instructions that the hosted server (api.imaging.datacommons.cancer.gov/mcp) publishes, reviewed against API 3.0.0b7; every call is forwarded to that server, which Imaging Data Commons runs |
+| [FastMCP](https://github.com/PrefectHQ/fastmcp) | version 4.2.4 | Apache-2.0 | Prefect | installed as a dependency: Python dependency: the MCP framework the bridge serves its tools with and forwards calls through |
+| [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk) | version 2.3.0 | MIT | Anthropic, PBC | installed as a dependency: Python dependency: the MCP types (mcp.types) the bridge builds its tools, results and annotations from; FastMCP installs it |
+| [httpx2](https://github.com/pydantic/httpx2) | version 2.16.2 | BSD-3-Clause | Pydantic Services Inc. and individual contributors, and Encode OSS Ltd | installed as a dependency: Python dependency: the HTTP client the bridge sends every call to the hosted server with; FastMCP installs it |
+
+Changes for Biorouter: The lab wrote the bridge around the hosted service. It lists the copied tool definitions, marks every tool read only, forwards each call and reports IDC's errors as results.
+
+### Data and services
+
+| Data or service | Kind | Provider | Terms | How it is used | Citation |
+| --- | --- | --- | --- | --- | --- |
+| [NCI Imaging Data Commons REST API (api.imaging.datacommons.cancer.gov)](https://api.imaging.datacommons.cancer.gov) | service | National Cancer Institute Imaging Data Commons | each collection carries its own data licence, which get_licenses reports (see `NOTICE`); IDC asks users of its data to cite the per-dataset citations and the IDC paper (IDC-REST-MCP's README at 3.0.0b7) | read at run time | Fedorov et al., the IDC paper, doi:10.1148/rg.230180 (as IDC-REST-MCP's README asks), with the per-dataset citations get_citations returns |
+
+### Earlier versions
+
+| Idea | Credit and people | What it shaped | Citation |
+| --- | --- | --- | --- |
+| [Scientific Agent Skills](https://github.com/K-Dense-AI/scientific-agent-skills) | K-Dense Inc. | the choice of service for version 0.1.0 followed K-Dense's skill list one for one (its imaging-data-commons skill) | Timothy Kassis, Vinayak Agarwal, Yuhuan He, Darshil Patel and Aubrey M. Brueckner. Scientific Agent Skills: A Library of Procedural Knowledge for Research Agents. arXiv:2609.00065 (2026). doi:10.48550/arXiv.2609.00065 |
+
+### Contributors
+
+- Wanjun Gu, Baranzini Lab, UCSF: author
+
+The copyright lines and licences of the components above are in `NOTICE`.
+
+Curated and organized by Wanjun Gu, Baranzini Lab, UCSF.
 
 ## License
 

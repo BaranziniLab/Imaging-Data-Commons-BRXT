@@ -1,11 +1,56 @@
-IDCAgent
+Imaging Data Commons
 Copyright 2026 Baranzini Lab, University of California, San Francisco
 
 Licensed under the Apache License, Version 2.0.
 
-IDCAgent forwards calls to the NCI Imaging Data Commons hosted MCP server
-(https://api.imaging.datacommons.cancer.gov/mcp). src/idcagent/tools_snapshot.json
-holds that server's tool definitions and instructions, as it published them,
-so the bridge can list them without a network call. Imaging Data Commons is
-funded by the National Cancer Institute; each collection carries its own data
-licence, which get_licenses reports.
+This extension forwards calls to the NCI Imaging Data Commons hosted MCP server
+(https://api.imaging.datacommons.cancer.gov/mcp), which Imaging Data Commons
+runs. src/idcagent/tools_snapshot.json holds the tool definitions and
+instructions that server publishes, copied unchanged from the IDC MCP server
+3.0.0b7 (commit d2452ce, Apache-2.0, the licence text in this repository's
+LICENSE; it has no NOTICE file), so the bridge can list them without a
+network call. The bridge marks each tool read only and puts its own note
+before the instructions when it serves them.
+
+Imaging Data Commons is funded in whole or in part by the National Cancer
+Institute. Each collection carries its own data licence, which get_licenses
+reports, and IDC asks users of its data to cite the per-dataset citations
+(get_citations) and the IDC paper, Fedorov et al., doi:10.1148/rg.230180.
+
+Components
+
+This extension copies from, bundles, launches or depends on the components
+below, as each one's first line says. Each keeps its own copyright and licence.
+
+* IDC MCP server, version 3.0.0b7, text copied and run by its publisher, which the extension forwards calls to
+  https://github.com/ImagingDataCommons/IDC-REST-MCP
+  Copyright 2026, Imaging Data Commons
+  Licence: Apache-2.0
+  Credit: Imaging Data Commons
+  src/idcagent/tools_snapshot.json copies the tool definitions and instructions that the hosted server (api.imaging.datacommons.cancer.gov/mcp) publishes, reviewed against API 3.0.0b7; every call is forwarded to that server, which Imaging Data Commons runs
+
+* FastMCP, version 4.2.4, installed as a dependency
+  https://github.com/PrefectHQ/fastmcp
+  Copyright: no copyright line recorded
+  Licence: Apache-2.0
+  Credit: Prefect
+  Python dependency: the MCP framework the bridge serves its tools with and forwards calls through
+
+* MCP Python SDK, version 2.3.0, installed as a dependency
+  https://github.com/modelcontextprotocol/python-sdk
+  Copyright (c) 2024 Anthropic, PBC
+  Licence: MIT
+  Credit: Anthropic, PBC
+  Python dependency: the MCP types (mcp.types) the bridge builds its tools, results and annotations from; FastMCP installs it
+
+* httpx2, version 2.16.2, installed as a dependency
+  https://github.com/pydantic/httpx2
+  Copyright © 2026 to present Pydantic Services Inc. and individual contributors. Copyright © 2019, [Encode OSS Ltd](https://www.encode.io/).
+  Licence: BSD-3-Clause
+  Credit: Pydantic Services Inc. and individual contributors, and Encode OSS Ltd
+  Python dependency: the HTTP client the bridge sends every call to the hosted server with; FastMCP installs it
+
+Sources, data and services, and the people behind them: the "Provenance and
+credits" section of README.md.
+
+Curated and organized by Wanjun Gu, Baranzini Lab, UCSF.
