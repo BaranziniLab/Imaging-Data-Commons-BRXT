@@ -6,6 +6,7 @@ dist/
 build/
 previous/
 *.brxt
+!extensions/idcagent.brxt
 .DS_Store
 .env
 .env.*

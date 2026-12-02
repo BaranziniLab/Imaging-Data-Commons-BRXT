@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "idcagent"
-version = "0.2.0"
+version = "0.2.1"
 description = "A stdio bridge to the NCI Imaging Data Commons hosted MCP server: public cancer imaging collections, cohorts, clinical tables, read-only SQL and download URLs."
 readme = "README.md"
 license = {text = "Apache-2.0"}
