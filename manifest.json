@@ -4,7 +4,7 @@
   "description": "NCI Imaging Data Commons through IDC's official hosted MCP server: find public cancer imaging collections, build cohorts, read clinical tables, run read-only SQL over the IDC index and get download and viewer URLs. Public data, no key.",
   "version": "0.2.1",
   "entry_point": "idcagent",
-  "repository": "https://github.com/BaranziniLab/IDCAgent",
+  "repository": "https://github.com/BaranziniLab/biorouter-imaging-data-commons",
   "license": "Apache-2.0",
   "tools_count": 20,
   "env_vars": [

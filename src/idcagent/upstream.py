@@ -20,9 +20,9 @@ from fastmcp.client.transports import StreamableHttpTransport
 from idcagent import __version__
 
 ENDPOINT = "https://api.imaging.datacommons.cancer.gov/mcp"
-CLIENT_NAME = "Biorouter IDCAgent"
+CLIENT_NAME = "Biorouter Imaging Data Commons"
 CALL_TIMEOUT_SECONDS = 180.0
-USER_AGENT = f"IDCAgent/{__version__} (Biorouter extension; https://github.com/BaranziniLab/IDCAgent)"
+USER_AGENT = f"BiorouterImagingDataCommons/{__version__} (Biorouter extension; https://github.com/BaranziniLab/biorouter-imaging-data-commons)"
 
 
 # The MCP client turns an HTTP error into a generic JSON-RPC error, so the bridge

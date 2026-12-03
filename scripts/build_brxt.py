@@ -20,8 +20,9 @@ HTTP targets. It refuses unless:
   file, so a dropped skill would keep its old text forever);
 * the server starts over stdio and lists exactly the pinned tool set in
   tests/expected_tools.json, and manifest.tools_count is its size;
-* with --previous, the name and repository are unchanged and the version moved
-  forward.
+* with --previous, the name is unchanged and the version moved forward; the
+  repository is unchanged or is the approved rename from the legacy URL to the
+  canonical one, in a patch release.
 
 The bundle is built from an explicit allowlist with fixed timestamps, so the
 same tree always gives the same bytes.
@@ -56,6 +57,17 @@ INIT_VERSION = re.compile(r'(?m)^__version__ = "([^"]+)"')
 ZIP_TIME = (2020, 1, 1, 0, 0, 0)
 
 
+# The approved BAAM rename for this extension (December 2026, owner answer 36).
+# The old URL is the exact value in the published release manifests, which
+# predate the GitHub rename. Keyed by the unchanged manifest name.
+APPROVED_REPOSITORY_RENAMES = {
+    "idcagent": (
+        "https://github.com/BaranziniLab/IDCAgent",
+        "https://github.com/BaranziniLab/biorouter-imaging-data-commons",
+    ),
+}
+
+
 class Refused(SystemExit):
     def __init__(self, message: str) -> None:
         super().__init__(f"build_brxt: refused: {message}")
@@ -64,6 +76,22 @@ class Refused(SystemExit):
 
 def _version_tuple(text: str) -> tuple[int, ...]:
     return tuple(int(part) for part in text.split("."))
+
+
+def check_repository(name: str, previous_manifest: dict[str, Any], repository: str, version: str) -> None:
+    """Refuse a repository change unless it is the approved rename in a patch release."""
+    previous_repository = previous_manifest.get("repository")
+    if previous_repository == repository:
+        return
+    if APPROVED_REPOSITORY_RENAMES.get(name) != (previous_repository, repository):
+        raise Refused("the manifest repository changed since the previous release.")
+    previous_version = previous_manifest.get("version")
+    if (
+        not isinstance(previous_version, str)
+        or not VERSION.fullmatch(previous_version)
+        or _version_tuple(previous_version)[:2] != _version_tuple(version)[:2]
+    ):
+        raise Refused("an approved manifest repository change requires a patch release.")
 
 
 def _frontmatter_name(text: str) -> Optional[str]:
@@ -169,8 +197,7 @@ def check(root: Path, previous: Optional[Path] = None, *, probe: bool = True) ->
             previous_manifest = json.loads(archive.read("manifest.json"))
         if previous_manifest.get("name") != name:
             raise Refused("the manifest name changed since the previous release.")
-        if previous_manifest.get("repository") != manifest["repository"]:
-            raise Refused("the manifest repository changed since the previous release.")
+        check_repository(name, previous_manifest, manifest["repository"], version)
         previous_version = str(previous_manifest.get("version", "0.0.0"))
         previous_core = re.match(r"\d+\.\d+\.\d+", previous_version)
         if previous_core and _version_tuple(version) <= _version_tuple(previous_core.group(0)):
