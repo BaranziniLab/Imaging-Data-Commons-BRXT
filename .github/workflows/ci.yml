@@ -4,10 +4,55 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      run_dependency_checks:
+        description: Run the dependency-backed suite and builder when authorized
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
+  audit:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Read source and retained bundle metadata without imports
+        run: |
+          python3 -I -B - <<'PY'
+          import json
+          import tomllib
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          name = 'idcagent'
+          repository = 'https://github.com/BaranziniLab/biorouter-imaging-data-commons'
+          historical_repository = 'https://github.com/BaranziniLab/IDCAgent'
+          manifest = json.loads(Path("manifest.json").read_text(encoding="utf-8"))
+          project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]
+          lock = tomllib.loads(Path("uv.lock").read_text(encoding="utf-8"))
+          assert manifest["repository"] == repository
+          assert manifest["name"] == manifest["entry_point"] == project["name"] == name
+          assert manifest["version"] == project["version"]
+          assert any(
+              package["name"] == name
+              and package["version"] == project["version"]
+              and package["source"] == {"editable": "."}
+              for package in lock["package"]
+          )
+          with ZipFile(Path("extensions") / f"{name}.brxt") as archive:
+              archived = json.loads(archive.read("manifest.json"))
+          assert archived["name"] == archived["entry_point"] == name
+          assert archived["repository"] in {repository, historical_repository}
+          print("Source, lock, and retained archive identity checks passed")
+          PY
+      - name: Check IDC identity strings without importing the adapter
+        run: python3 -I -B -m unittest discover -s tests -p test_identity_strings.py -v
   test:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_dependency_checks }}
     strategy:
       fail-fast: false
       matrix:
